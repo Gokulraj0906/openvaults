@@ -179,6 +179,7 @@ Pure Go, `CGO_ENABLED=0`. Its only dependencies are the standard library, `go.et
 
 ## Documentation
 
+- **[docs/USER-GUIDE.md](docs/USER-GUIDE.md): start here.** A step-by-step guide from install to production, with troubleshooting
 - [docs/configuration.md](docs/configuration.md): every setting and environment variable
 - [docs/runbooks.md](docs/runbooks.md): operating procedures
 - [docs/security.md](docs/security.md): threat model and cryptographic design
