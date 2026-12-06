@@ -76,7 +76,7 @@ On macOS, if the binary was downloaded (not built locally), clear the quarantine
 
 ### Build from source
 
-You need Go 1.27 or newer.
+You need Go 1.27.4 or newer (older 1.27.x releases have known security bugs in the standard library; with the default `GOTOOLCHAIN=auto`, Go downloads 1.27.4 for you).
 
 ```sh
 go build -o bin/openvault ./cmd/openvault          # Linux/macOS

@@ -34,7 +34,7 @@ KMS for a team that wants to own its keys:
 ## Quick start (2 minutes, any OS)
 
 ```sh
-# build (Go 1.27+), or download a release binary
+# build (Go 1.27.4+), or download a release binary
 go build -o bin/openvault ./cmd/openvault       # Windows: go build -o bin\openvault.exe ./cmd/openvault
 
 # throwaway dev server: in memory, already unsealed, prints a root token
