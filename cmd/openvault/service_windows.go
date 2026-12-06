@@ -61,8 +61,11 @@ func runService(args []string) error {
 	if logPath == "" {
 		logPath = filepath.Join(programData(), "openvault.log")
 	}
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err == nil {
-		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+	logPath = filepath.Clean(logPath)
+	// The path comes from the service's own environment, set by the
+	// administrator who installed it.
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err == nil { // #nosec G703 -- administrator-set path
+		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil { // #nosec G304 G703 -- administrator-set path
 			os.Stderr, os.Stdout = f, f
 		}
 	}
@@ -108,7 +111,7 @@ func svcInstall(args []string) error {
 	}
 	defer m.Disconnect()
 	if s, err := m.OpenService(serviceName); err == nil {
-		s.Close()
+		_ = s.Close()
 		return errors.New("service OpenVault already exists (run 'openvault service uninstall' first)")
 	}
 	s, err := m.CreateService(serviceName, exe, mgr.Config{

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -178,7 +179,7 @@ func readValue(v string) (string, error) {
 		b, err := io.ReadAll(os.Stdin)
 		return strings.TrimRight(string(b), "\r\n"), err
 	case strings.HasPrefix(v, "@"):
-		b, err := os.ReadFile(v[1:])
+		b, err := os.ReadFile(filepath.Clean(v[1:])) // #nosec G703 -- "@file" is a path the operator typed
 		return string(b), err
 	}
 	return v, nil
@@ -206,7 +207,7 @@ func readSecretLine(prompt string) (string, error) {
 
 func saveToken(t string) error {
 	path := client.TokenFilePath()
-	if err := os.WriteFile(path, []byte(t+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(t+"\n"), 0o600); err != nil { // #nosec G703 -- the user's own home directory
 		return fmt.Errorf("saving token to %s: %w", path, err)
 	}
 	fmt.Fprintf(os.Stderr, "Token saved to %s (later commands use it automatically).\n", path)

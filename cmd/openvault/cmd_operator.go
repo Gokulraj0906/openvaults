@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/gokulraj0906/openvaults/pkg/client"
@@ -241,7 +242,7 @@ func opBackup(args []string) error {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("backup failed: %s %s", resp.Status, strings.TrimSpace(string(b)))
 	}
-	f, err := os.OpenFile(pos[0], os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(filepath.Clean(pos[0]), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G703 -- backup path the operator typed
 	if err != nil {
 		return err
 	}

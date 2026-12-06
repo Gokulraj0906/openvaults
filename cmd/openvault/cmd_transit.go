@@ -186,7 +186,9 @@ func trDecrypt(args []string) error {
 	if err != nil {
 		return err
 	}
-	os.Stdout.Write(pt)
+	if _, err := os.Stdout.Write(pt); err != nil {
+		return err
+	}
 	if fi, _ := os.Stdout.Stat(); fi != nil && fi.Mode()&os.ModeCharDevice != 0 {
 		fmt.Println()
 	}

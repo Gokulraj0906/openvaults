@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/gokulraj0906/openvaults/internal/audit"
@@ -381,7 +382,7 @@ func auditVerify(args []string) error {
 			return fmt.Errorf("bad -public-key: %w", err)
 		}
 	}
-	f, err := os.Open(pos[0])
+	f, err := os.Open(filepath.Clean(pos[0])) // #nosec G703 -- audit log path the operator typed
 	if err != nil {
 		return err
 	}

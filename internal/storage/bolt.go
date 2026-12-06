@@ -36,7 +36,7 @@ func OpenBolt(path string) (*Bolt, error) {
 		_, err := tx.CreateBucketIfNotExists(bucketName)
 		return err
 	}); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return &Bolt{db: db}, nil

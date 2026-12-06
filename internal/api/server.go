@@ -263,14 +263,14 @@ func (s *Server) serve(rt route, rc *reqCtx, w http.ResponseWriter) int {
 					s.log.Error("streaming response failed", "id", rc.id, "err", err)
 				}
 			} else {
-				w.Write(rawResp.body)
+				_, _ = w.Write(rawResp.body) // client went away; nothing to do
 			}
 			return status
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status != http.StatusNoContent {
-			w.Write(body)
+			_, _ = w.Write(body) // client went away; nothing to do
 		}
 		return status
 	}
@@ -352,7 +352,7 @@ func errorBody(rc *reqCtx, msg string) []byte {
 func writeError(w http.ResponseWriter, rc *reqCtx, status int, msg string) int {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write(errorBody(rc, msg))
+	_, _ = w.Write(errorBody(rc, msg))
 	return status
 }
 

@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -478,6 +479,9 @@ func (e *Engine) Encrypt(ctx context.Context, name string, plaintext, context []
 	v, key, err := e.encryptionKey(ctx, name)
 	if err != nil {
 		return "", 0, err
+	}
+	if v < 1 || uint64(v) > math.MaxUint32 {
+		return "", 0, fmt.Errorf("transit: key version %d out of range", v)
 	}
 	blob, err := vcrypto.Encrypt(key, uint32(v), plaintext, aad(name, context))
 	if err != nil {

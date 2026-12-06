@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"sync"
@@ -377,10 +378,13 @@ func (b *Barrier) encrypt(r *ring, ns, path string, val []byte) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
+	if len(wrapped) > math.MaxUint16 {
+		return nil, errors.New("barrier: wrapped DEK too large")
+	}
 	out := make([]byte, 0, 1+4+2+len(wrapped)+len(data))
 	out = append(out, envelopeMagic)
 	out = binary.BigEndian.AppendUint32(out, nsID)
-	out = binary.BigEndian.AppendUint16(out, uint16(len(wrapped)))
+	out = binary.BigEndian.AppendUint16(out, uint16(len(wrapped))) // #nosec G115 -- bounded by the MaxUint16 check above
 	out = append(out, wrapped...)
 	return append(out, data...), nil
 }
@@ -691,10 +695,13 @@ func (b *Barrier) Rewrap(ctx context.Context, ns string) (int, error) {
 			if err != nil {
 				return err
 			}
+			if len(wrapped) > math.MaxUint16 {
+				return fmt.Errorf("%s: wrapped DEK too large", full)
+			}
 			out := make([]byte, 0, 7+len(wrapped)+len(env.data))
 			out = append(out, envelopeMagic)
 			out = binary.BigEndian.AppendUint32(out, active)
-			out = binary.BigEndian.AppendUint16(out, uint16(len(wrapped)))
+			out = binary.BigEndian.AppendUint16(out, uint16(len(wrapped))) // #nosec G115 -- bounded by the MaxUint16 check above
 			out = append(out, wrapped...)
 			out = append(out, env.data...)
 			// CAS so a concurrent write (already under the new key) wins.

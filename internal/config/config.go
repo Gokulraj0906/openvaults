@@ -89,7 +89,7 @@ func Default() *Config {
 func Load(path string) (*Config, error) {
 	c := Default()
 	if path != "" {
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(filepath.Clean(path))
 		if err != nil {
 			return nil, fmt.Errorf("reading config: %w", err)
 		}

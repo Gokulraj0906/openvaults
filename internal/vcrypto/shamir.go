@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"math/big"
 )
 
 // Shamir secret sharing over GF(2^8) with the AES reduction polynomial
@@ -100,22 +101,14 @@ func randomXCoords(n int) ([]byte, error) {
 	for i := range pool {
 		pool[i] = byte(i + 1)
 	}
-	rnd := make([]byte, 2)
 	for i := len(pool) - 1; i > 0; i-- {
-		// Rejection sampling for an unbiased index in [0, i].
-		bound := uint16(i + 1)
-		limit := uint16(65536 - (65536 % uint32(bound)))
-		var j uint16
-		for {
-			if _, err := rand.Read(rnd); err != nil {
-				return nil, err
-			}
-			v := uint16(rnd[0])<<8 | uint16(rnd[1])
-			if limit == 0 || v < limit {
-				j = v % bound
-				break
-			}
+		// rand.Int is uniform (it rejection-samples internally), so the
+		// shuffle is unbiased.
+		r, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return nil, err
 		}
+		j := r.Int64()
 		pool[i], pool[j] = pool[j], pool[i]
 	}
 	return pool[:n], nil

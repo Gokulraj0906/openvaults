@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -273,7 +274,7 @@ func tlsConfig(cfg *config.Config) (*tls.Config, error) {
 		MinVersion: tls.VersionTLS13,
 	}
 	if cfg.TLS.ClientCAFile != "" {
-		pem, err := os.ReadFile(cfg.TLS.ClientCAFile)
+		pem, err := os.ReadFile(filepath.Clean(cfg.TLS.ClientCAFile)) // #nosec G703 -- path from the operator's config file
 		if err != nil {
 			return nil, fmt.Errorf("reading tls.client_ca_file: %w", err)
 		}

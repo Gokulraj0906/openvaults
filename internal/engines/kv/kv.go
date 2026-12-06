@@ -77,7 +77,7 @@ func New(b *barrier.Barrier) *Engine { return &Engine{b: b} }
 
 func (e *Engine) lock(path string) *sync.Mutex {
 	h := fnv.New32a()
-	h.Write([]byte(path))
+	_, _ = h.Write([]byte(path)) // hash.Hash.Write never returns an error
 	return &e.locks[h.Sum32()%uint32(len(e.locks))]
 }
 

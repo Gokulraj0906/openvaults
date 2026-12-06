@@ -403,7 +403,8 @@ Examples:
 	}
 	cancel()
 
-	cmd := exec.Command(rest[0], rest[1:]...)
+	// Running the operator's own command is what "openvault run" is for.
+	cmd := exec.Command(rest[0], rest[1:]...) // #nosec G204 G702 -- command comes from the operator's own argv
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	var env []string
 	if *noInherit {

@@ -672,8 +672,11 @@ func (c *Core) RotateNamespace(ctx context.Context, ns string) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
+	// The rewrap must outlive the request that started it, so drop the
+	// request's cancellation but keep its values.
+	bg := context.WithoutCancel(ctx)
 	go func() {
-		n, err := c.Barrier.Rewrap(context.Background(), ns)
+		n, err := c.Barrier.Rewrap(bg, ns)
 		if err != nil {
 			c.Log.Error("background rewrap failed", "namespace", ns, "err", err)
 			return

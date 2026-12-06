@@ -148,18 +148,18 @@ func writePair(dir, name string, der []byte, k *ecdsa.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil { // #nosec G306 -- certificates are public; clients must be able to read ca.crt
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, name+".key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0o600)
 }
 
 func loadCA(dir string) (*x509.Certificate, *ecdsa.PrivateKey, error) {
-	cb, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	cb, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "ca.crt")))
 	if err != nil {
 		return nil, nil, err
 	}
-	kb, err := os.ReadFile(filepath.Join(dir, "ca.key"))
+	kb, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "ca.key")))
 	if err != nil {
 		return nil, nil, err
 	}
