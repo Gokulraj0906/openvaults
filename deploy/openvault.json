@@ -1,0 +1,17 @@
+{
+  "listen_address": "0.0.0.0:8200",
+  "tls": {
+    "cert_file": "/etc/openvault/tls/server.crt",
+    "key_file": "/etc/openvault/tls/server.key",
+    "client_ca_file": "",
+    "require_client_cert": false
+  },
+  "storage": { "type": "file", "path": "/var/lib/openvault/openvault.db" },
+  "audit": { "file": "/var/log/openvault/audit.log", "stdout": false, "checkpoint_every": 100 },
+  "ui": true,
+  "log_level": "info",
+  "log_format": "json",
+  "default_token_ttl": "1h",
+  "max_token_ttl": "768h",
+  "rate_limit": { "per_second": 50, "burst": 100 }
+}

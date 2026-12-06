@@ -1,0 +1,16 @@
+# Build output
+bin/
+dist/
+coverage.out
+# Runtime data and secrets: never commit these
+data/
+tls/
+*.db
+audit*.log
+.openvault-token
+unseal-keys*
+# SDK artefacts
+sdk/node/node_modules/
+sdk/python/**/__pycache__/
+sdk/python/*.egg-info/
+sdk/python/dist/

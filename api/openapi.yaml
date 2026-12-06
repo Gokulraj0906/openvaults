@@ -1,0 +1,549 @@
+openapi: 3.1.0
+info:
+  title: OpenVault API
+  version: 0.1.0
+  description: |
+    Self-hosted secrets management and encryption as a service.
+
+    * Base path: `/v1`. JSON over HTTPS (TLS 1.3, hybrid post-quantum key exchange).
+    * Authenticate with `Authorization: Bearer <token>` (or `X-OpenVault-Token`).
+    * Every response has an `X-Request-Id` header and a JSON envelope:
+      `{"request_id": "...", "data": {...}}` or `{"request_id": "...", "errors": ["..."]}`.
+    * Binary values (plaintext, context, signature input) are standard base64.
+    * Access is deny-by-default. The policy path for an endpoint is its URL path
+      without `/v1/` (e.g. `kv/data/myapp/db`). `LIST` is a custom HTTP method;
+      every LIST endpoint also accepts `GET ...?list=true` where noted.
+    * Status codes: 400 bad input, 401 missing token, 403 denied, 404 not found,
+      409 conflict, 413 body too large, 429 rate limited, 503 sealed or audit unavailable.
+
+    Generate a client for any language with openapi-generator, e.g.
+    `openapi-generator-cli generate -i openapi.yaml -g java -o client-java`.
+servers:
+  - url: http://127.0.0.1:8200/v1
+    description: Local dev server
+security:
+  - bearer: []
+tags:
+  - name: system
+  - name: auth
+  - name: kv
+  - name: transit
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    SecretPath:
+      name: path
+      in: path
+      required: true
+      description: Secret path, may contain slashes (e.g. `myapp/prod/db`).
+      schema: { type: string }
+      allowReserved: true
+    KeyName:
+      name: name
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$" }
+  schemas:
+    Error:
+      type: object
+      properties:
+        request_id: { type: string }
+        errors: { type: array, items: { type: string } }
+    Envelope:
+      type: object
+      properties:
+        request_id: { type: string }
+        data: {}
+    SealStatus:
+      type: object
+      properties:
+        initialized: { type: boolean }
+        sealed: { type: boolean }
+        threshold: { type: integer }
+        shares: { type: integer }
+        progress: { type: integer }
+        nonce: { type: string }
+        version: { type: string }
+        storage_type: { type: string }
+    Auth:
+      type: object
+      properties:
+        client_token: { type: string, description: "Shown once. Never stored by the server." }
+        accessor: { type: string }
+        policies: { type: array, items: { type: string } }
+        display_name: { type: string }
+        renewable: { type: boolean }
+        ttl: { type: integer, description: seconds remaining }
+        expires_at: { type: [string, "null"], format: date-time }
+        num_uses: { type: integer }
+        meta: { type: object, additionalProperties: { type: string } }
+    Duration:
+      description: Seconds (number) or a string like "30m", "1h", "7d".
+      oneOf: [{ type: number }, { type: string }]
+    Policy:
+      type: object
+      required: [rules]
+      properties:
+        name: { type: string }
+        rules:
+          type: array
+          items:
+            type: object
+            required: [path, capabilities]
+            properties:
+              path: { type: string, description: "exact, prefix (trailing *) or segment (+) pattern" }
+              capabilities:
+                type: array
+                items: { type: string, enum: [read, create, update, delete, list, sudo, deny] }
+    VersionInfo:
+      type: object
+      properties:
+        version: { type: integer }
+        created_time: { type: string, format: date-time }
+        deletion_time: { type: [string, "null"], format: date-time }
+        destroyed: { type: boolean }
+        custom_metadata: { type: object, additionalProperties: { type: string } }
+    Secret:
+      type: object
+      properties:
+        data: { type: [object, "null"], additionalProperties: true }
+        metadata: { $ref: "#/components/schemas/VersionInfo" }
+    Versions:
+      type: object
+      properties:
+        versions: { type: array, items: { type: integer } }
+    KeyInfo:
+      type: object
+      properties:
+        name: { type: string }
+        type: { type: string }
+        latest_version: { type: integer }
+        min_decryption_version: { type: integer }
+        min_encryption_version: { type: integer }
+        deletion_allowed: { type: boolean }
+        supports_encryption: { type: boolean }
+        supports_signing: { type: boolean }
+        versions: { type: object, additionalProperties: { type: integer } }
+        public_keys: { type: object, additionalProperties: { type: string } }
+    CryptItem:
+      type: object
+      properties:
+        plaintext: { type: string, format: byte }
+        ciphertext: { type: string, example: "ov:v1:AQEAAAAB..." }
+        context: { type: string, format: byte, description: "Additional authenticated data; required again on decrypt" }
+    CryptRequest:
+      allOf:
+        - $ref: "#/components/schemas/CryptItem"
+        - type: object
+          properties:
+            batch_input: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/CryptItem" } }
+    CryptResult:
+      type: object
+      properties:
+        ciphertext: { type: string }
+        plaintext: { type: string, format: byte }
+        key_version: { type: integer }
+        error: { type: string }
+        batch_results: { type: array, items: { $ref: "#/components/schemas/CryptResult" } }
+  responses:
+    Ok:
+      description: Success
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    NoContent:
+      description: Success, no body
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+paths:
+  # ------------------------------------------------------------------ system
+  /sys/health:
+    get:
+      tags: [system]
+      security: []
+      summary: Health check (200 unsealed, 503 sealed, 501 not initialised; ?ok=true always 200)
+      parameters: [{ name: ok, in: query, schema: { type: boolean } }]
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "501": { $ref: "#/components/responses/Ok" }, "503": { $ref: "#/components/responses/Ok" } }
+  /sys/seal-status:
+    get:
+      tags: [system]
+      security: []
+      summary: Seal status
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/SealStatus" } } } } }
+  /sys/init:
+    post:
+      tags: [system]
+      security: []
+      summary: Initialise. Returns unseal shares and a root token exactly once. The vault stays sealed.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                secret_shares: { type: integer, default: 5 }
+                secret_threshold: { type: integer, default: 3 }
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "400": { $ref: "#/components/responses/Error" } }
+  /sys/unseal:
+    post:
+      tags: [system]
+      security: []
+      summary: Submit one unseal share (or reset progress)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { key: { type: string }, reset: { type: boolean } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "400": { $ref: "#/components/responses/Error" } }
+  /sys/seal:
+    post: { tags: [system], summary: "Seal immediately (sudo on sys/seal)", responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /sys/generate-root:
+    get: { tags: [system], security: [], summary: Break-glass root generation progress, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+    delete: { tags: [system], security: [], summary: Cancel root generation, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /sys/generate-root/update:
+    post:
+      tags: [system]
+      security: []
+      summary: Submit an unseal share towards a new root token (quorum of key holders)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { key: { type: string }, nonce: { type: string } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/rekey/init:
+    post:
+      tags: [system]
+      summary: Start replacing the unseal shares (sudo on sys/rekey)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { secret_shares: { type: integer }, secret_threshold: { type: integer } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/rekey:
+    get: { tags: [system], security: [], summary: Rekey progress, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+    delete: { tags: [system], summary: Cancel rekey, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /sys/rekey/update:
+    post:
+      tags: [system]
+      security: []
+      summary: Submit an existing share; when complete, new shares are returned once
+      requestBody: { content: { application/json: { schema: { type: object, properties: { key: { type: string }, nonce: { type: string } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/policies:
+    get: { tags: [system], summary: List policies (also LIST), responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /sys/policies/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    get: { tags: [system], summary: Read a policy, responses: { "200": { $ref: "#/components/responses/Ok" }, "404": { $ref: "#/components/responses/Error" } } }
+    put:
+      tags: [system]
+      summary: Create or replace a policy (sudo)
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Policy" } } } }
+      responses: { "204": { $ref: "#/components/responses/NoContent" }, "400": { $ref: "#/components/responses/Error" } }
+    delete: { tags: [system], summary: Delete a policy (sudo), responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /sys/capabilities-self:
+    post:
+      tags: [system]
+      summary: Effective capabilities of the calling token on paths
+      requestBody: { content: { application/json: { schema: { type: object, properties: { paths: { type: array, items: { type: string } } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/key-status:
+    get: { tags: [system], summary: Active KEK and namespace key versions, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /sys/rotate/kek:
+    post: { tags: [system], summary: Rotate the key-encryption key (sudo), responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /sys/rotate/namespace/{ns}:
+    post:
+      tags: [system]
+      summary: Rotate a namespace key (kv, transit, auth, sys) and re-wrap entries in the background (sudo)
+      parameters: [{ name: ns, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/audit/public-key:
+    get: { tags: [system], security: [], summary: Hybrid Ed25519+ML-DSA-65 key that signs audit checkpoints, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /sys/audit/checkpoint:
+    post: { tags: [system], summary: Write a signed audit checkpoint now (sudo), responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /sys/audit-hash:
+    post:
+      tags: [system]
+      summary: HMAC a value the same way the audit log does (sudo)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { input: { type: string } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/random:
+    post:
+      tags: [system]
+      summary: Cryptographically secure random bytes
+      requestBody: { content: { application/json: { schema: { type: object, properties: { bytes: { type: integer, default: 32 }, format: { type: string, enum: [base64, hex] } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /sys/metrics:
+    get:
+      tags: [system]
+      summary: Prometheus metrics (text format)
+      responses: { "200": { description: Prometheus text, content: { text/plain: { schema: { type: string } } } } }
+  /sys/backup:
+    get:
+      tags: [system]
+      summary: Stream an encrypted storage snapshot (sudo on sys/backup)
+      responses: { "200": { description: Snapshot, content: { application/octet-stream: { schema: { type: string, format: binary } } } } }
+
+  # ------------------------------------------------------------------ auth
+  /auth/token/create:
+    post:
+      tags: [auth]
+      summary: Create a child token (policies must be a subset of the caller's unless root)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                policies: { type: array, items: { type: string } }
+                ttl: { $ref: "#/components/schemas/Duration" }
+                explicit_max_ttl: { $ref: "#/components/schemas/Duration" }
+                display_name: { type: string }
+                meta: { type: object, additionalProperties: { type: string } }
+                renewable: { type: boolean, default: true }
+                num_uses: { type: integer }
+                no_parent: { type: boolean }
+                no_default_policy: { type: boolean }
+                bound_cidrs: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Auth" } } } } }
+  /auth/token/lookup-self:
+    get: { tags: [auth], summary: Describe the calling token, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/token/lookup:
+    post: { tags: [auth], summary: "Describe a token ({token})", responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/token/lookup-accessor:
+    post: { tags: [auth], summary: "Describe a token by accessor ({accessor})", responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/token/renew-self:
+    post: { tags: [auth], summary: "Renew the calling token ({increment})", responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/token/renew:
+    post: { tags: [auth], summary: "Renew a token ({token, increment})", responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/token/revoke-self:
+    post: { tags: [auth], summary: Revoke the calling token and its children, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /auth/token/revoke:
+    post: { tags: [auth], summary: "Revoke a token and its children ({token})", responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /auth/token/revoke-accessor:
+    post: { tags: [auth], summary: "Revoke by accessor ({accessor})", responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /auth/approle/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: Machine login with role_id + secret_id
+      requestBody: { content: { application/json: { schema: { type: object, required: [role_id, secret_id], properties: { role_id: { type: string }, secret_id: { type: string } } } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Auth" } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /auth/approle/role:
+    get: { tags: [auth], summary: List roles (also LIST), responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/approle/role/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    get: { tags: [auth], summary: Read a role, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+    post:
+      tags: [auth]
+      summary: Create or update a role
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                policies: { type: array, items: { type: string } }
+                token_ttl: { $ref: "#/components/schemas/Duration" }
+                token_max_ttl: { $ref: "#/components/schemas/Duration" }
+                token_num_uses: { type: integer }
+                secret_id_ttl: { $ref: "#/components/schemas/Duration" }
+                secret_id_num_uses: { type: integer }
+                bound_cidrs: { type: array, items: { type: string } }
+                token_bound_cidrs: { type: array, items: { type: string } }
+      responses: { "204": { $ref: "#/components/responses/NoContent" } }
+    delete: { tags: [auth], summary: Delete a role and its secret IDs, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /auth/approle/role/{name}/role-id:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    get: { tags: [auth], summary: Read the role_id, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /auth/approle/role/{name}/secret-id:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post: { tags: [auth], summary: Generate a secret_id (shown once), responses: { "200": { $ref: "#/components/responses/Ok" } } }
+
+  # ------------------------------------------------------------------ kv
+  /kv/data/{path}:
+    parameters: [{ $ref: "#/components/parameters/SecretPath" }]
+    get:
+      tags: [kv]
+      summary: Read a secret (latest or ?version=N). Deleted/destroyed versions return 404 with metadata.
+      parameters: [{ name: version, in: query, schema: { type: integer } }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Secret" } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [kv]
+      summary: Write a new version (needs create on new paths, update on existing). POST is equivalent.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data: { type: object, additionalProperties: true }
+                options: { type: object, properties: { cas: { type: integer, description: "0 = must not exist; N = current version must be N" } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "400": { $ref: "#/components/responses/Error" } }
+    patch:
+      tags: [kv]
+      summary: Merge fields into the latest version (null removes a field)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { data: { type: object } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+    delete: { tags: [kv], summary: Soft-delete the latest version, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /kv/delete/{path}:
+    parameters: [{ $ref: "#/components/parameters/SecretPath" }]
+    post: { tags: [kv], summary: Soft-delete versions, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Versions" } } } }, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /kv/undelete/{path}:
+    parameters: [{ $ref: "#/components/parameters/SecretPath" }]
+    post: { tags: [kv], summary: Restore soft-deleted versions, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Versions" } } } }, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /kv/destroy/{path}:
+    parameters: [{ $ref: "#/components/parameters/SecretPath" }]
+    post: { tags: [kv], summary: Permanently destroy versions, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Versions" } } } }, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /kv/metadata/{path}:
+    parameters: [{ $ref: "#/components/parameters/SecretPath" }]
+    get:
+      tags: [kv]
+      summary: Read metadata for a secret, or list keys with ?list=true (also LIST method; needs list capability)
+      parameters: [{ name: list, in: query, schema: { type: boolean } }]
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "404": { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [kv]
+      summary: Configure max_versions, cas_required, custom_metadata
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                max_versions: { type: integer, minimum: 1, maximum: 1000 }
+                cas_required: { type: boolean }
+                custom_metadata: { type: object, additionalProperties: { type: string } }
+      responses: { "204": { $ref: "#/components/responses/NoContent" } }
+    delete: { tags: [kv], summary: Permanently delete all versions and metadata, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+
+  # ------------------------------------------------------------------ transit
+  /transit/keys:
+    get: { tags: [transit], summary: List keys (also LIST), responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /transit/keys/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Create a key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { type: string, enum: [aes256-gcm, ed25519, ecdsa-p256, ml-dsa-65, hybrid-ed25519-ml-dsa-65], default: aes256-gcm }
+                auto_rotate_period: { $ref: "#/components/schemas/Duration" }
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "409": { $ref: "#/components/responses/Error" } }
+    get:
+      tags: [transit]
+      summary: Key info and public keys (never private material)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/KeyInfo" } } } } }
+    delete: { tags: [transit], summary: Delete (requires deletion_allowed), responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /transit/keys/{name}/rotate:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post: { tags: [transit], summary: Add a new key version, responses: { "200": { $ref: "#/components/responses/Ok" } } }
+  /transit/keys/{name}/config:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Configure a key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                min_decryption_version: { type: integer }
+                min_encryption_version: { type: integer }
+                deletion_allowed: { type: boolean }
+                auto_rotate_period: { type: string }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /transit/encrypt/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Encrypt (single or batch_input)
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CryptRequest" } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/CryptResult" } } } } }
+  /transit/decrypt/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Decrypt (single or batch_input)
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CryptRequest" } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/CryptResult" } } } } }
+  /transit/rewrap/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Re-encrypt under the latest key version without revealing plaintext
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/CryptRequest" } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /transit/datakey/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Generate a data key for envelope encryption (plaintext + wrapped)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bits: { type: integer, enum: [128, 256, 512], default: 256 }
+                context: { type: string, format: byte }
+                wrapped_only: { type: boolean }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /transit/sign/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Sign input with a signing key
+      requestBody: { content: { application/json: { schema: { type: object, properties: { input: { type: string, format: byte } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /transit/verify/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: Verify a signature or HMAC
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input: { type: string, format: byte }
+                signature: { type: string }
+                hmac: { type: string }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /transit/hmac/{name}:
+    parameters: [{ $ref: "#/components/parameters/KeyName" }]
+    post:
+      tags: [transit]
+      summary: HMAC-SHA256 with a key derived from an aes256-gcm key
+      requestBody: { content: { application/json: { schema: { type: object, properties: { input: { type: string, format: byte } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }

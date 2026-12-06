@@ -1,0 +1,16 @@
+# Public HTTPS in front of OpenVault with automatic Let's Encrypt certificates.
+# OpenVault listens on loopback; set in openvault.json:
+#   "listen_address": "127.0.0.1:8200", "tls_disable": true,
+#   "trusted_proxies": ["127.0.0.1/32"]       # so rate limits see real client IPs
+# Plaintext is allowed only because it never leaves the host. For a proxy on
+# another host, keep OpenVault TLS on and use `transport http { tls_trust_pool file ca.crt }`.
+vault.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8200 {
+		header_up X-Forwarded-For {remote_host}
+	}
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+}

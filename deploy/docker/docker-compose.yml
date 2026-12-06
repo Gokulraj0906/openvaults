@@ -1,0 +1,27 @@
+# Single-node OpenVault with TLS and a persistent volume.
+#
+#   1. Generate certificates (once):
+#        docker compose run --rm --entrypoint openvault -v ./tls:/tls openvault \
+#          tls generate -dir /tls -hosts localhost,127.0.0.1,openvault
+#      (or on the host: openvault tls generate -dir tls -hosts localhost,127.0.0.1,openvault)
+#   2. docker compose up -d
+#   3. export OPENVAULT_ADDR=https://localhost:8200 OPENVAULT_CACERT=$PWD/tls/ca.crt
+#      openvault operator init      # store the shares safely
+#      openvault operator unseal    # repeat until unsealed (after every restart, too)
+services:
+  openvault:
+    build: { context: ../.., args: { VERSION: "0.1.0" } }
+    image: openvault:0.1.0
+    restart: unless-stopped
+    ports: ["8200:8200"]
+    cap_add: [IPC_LOCK]          # lets OpenVault mlock key material
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - openvault-data:/var/lib/openvault
+      - ./tls:/etc/openvault/tls:ro
+    environment:
+      OPENVAULT_LOG_FORMAT: json
+      # OPENVAULT_AUDIT_WEBHOOK_URL: https://siem.example.com/ingest
+volumes:
+  openvault-data:

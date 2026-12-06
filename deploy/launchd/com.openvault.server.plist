@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS service. Install:
+    sudo install -m 0755 openvault /usr/local/bin/
+    sudo mkdir -p /usr/local/etc/openvault/tls /usr/local/var/openvault /usr/local/var/log/openvault
+    sudo openvault tls generate -dir /usr/local/etc/openvault/tls -hosts "localhost,127.0.0.1,$(hostname)"
+    sudo cp deploy/openvault.json /usr/local/etc/openvault/   (then edit the paths to the /usr/local ones)
+    sudo cp deploy/launchd/com.openvault.server.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/com.openvault.server.plist
+  The vault starts sealed after every boot: run 'openvault operator unseal'.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.openvault.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/openvault</string>
+    <string>server</string>
+    <string>-config</string>
+    <string>/usr/local/etc/openvault/openvault.json</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>Umask</key><integer>63</integer>
+  <key>SoftResourceLimits</key><dict><key>Core</key><integer>0</integer></dict>
+  <key>HardResourceLimits</key><dict><key>Core</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/usr/local/var/log/openvault/server.log</string>
+  <key>StandardErrorPath</key><string>/usr/local/var/log/openvault/server.log</string>
+</dict>
+</plist>

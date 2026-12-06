@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>OpenVaults</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="gate">
+
+<!-- ============ Sidebar ============ -->
+<aside class="side">
+  <div class="side-top">
+    <img class="logo" src="logo-light.png" alt="OpenVaults" width="590" height="110">
+    <p class="tagline">Secrets and keys,<br>self-hosted.</p>
+  </div>
+
+  <nav id="nav" class="nav" hidden aria-label="Sections">
+    <button data-view="kv"><span class="num">01</span>Secrets</button>
+    <button data-view="transit"><span class="num">02</span>Encryption</button>
+    <button data-view="policies"><span class="num">03</span>Policies</button>
+    <button data-view="access"><span class="num">04</span>Access</button>
+  </nav>
+
+  <div class="side-foot">
+    <div>
+      <div class="label">Status</div>
+      <div id="status" class="status"><span class="dot"></span><span id="status-text">Connecting…</span></div>
+    </div>
+    <div id="whoami" class="whoami" hidden>
+      <div class="label">Signed in as</div>
+      <div id="who-name" class="who"></div>
+      <div id="who-ttl" class="muted small"></div>
+      <button id="logout" class="link">Sign out</button>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ Main ============ -->
+<main id="main">
+
+  <!-- Initialise -->
+  <section id="v-init" class="page" hidden>
+    <header class="page-head">
+      <div class="kicker">Step 1 of 3 · Setup</div>
+      <h1>Initialise</h1>
+      <p class="lead">Create the master key and split it into unseal shares. Give each share to a different person: no single person can open the vault alone.</p>
+    </header>
+    <div id="init-form" class="grid-2">
+      <label class="field">
+        <span class="label">Key shares</span>
+        <input id="init-shares" class="big-num" type="number" value="5" min="1" max="255">
+        <span class="hint">How many people hold a share.</span>
+      </label>
+      <label class="field">
+        <span class="label">Threshold</span>
+        <input id="init-threshold" class="big-num" type="number" value="3" min="1" max="255">
+        <span class="hint">Shares needed to unseal. 3 of 5 is a good default.</span>
+      </label>
+      <div class="actions span-2"><button id="init-go" class="primary">Initialise vault →</button></div>
+    </div>
+    <div id="init-result" hidden>
+      <div class="notice">These are shown <b>once</b>. Store every share separately (password manager, safe, different people). Without the threshold of shares the data cannot be recovered by anyone.</div>
+      <div class="label">Unseal shares</div>
+      <ol id="init-shares-list" class="secret-list"></ol>
+      <div class="label">Root token</div>
+      <ol id="init-root" class="secret-list plain"></ol>
+      <div class="actions">
+        <button id="init-download" class="ghost">Download as .txt</button>
+        <label class="check"><input id="init-ack" type="checkbox"> I have stored the shares and root token safely</label>
+        <button id="init-continue" class="primary" disabled>Continue to unseal →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Unseal -->
+  <section id="v-unseal" class="page" hidden>
+    <header class="page-head">
+      <div class="kicker">Step 2 of 3 · Sealed</div>
+      <h1>Unseal</h1>
+      <p class="lead">The vault is locked. Its master key exists only in memory, so it re-seals on every restart. Key holders enter their shares one at a time.</p>
+    </header>
+    <div class="progress-wrap">
+      <div class="label">Progress <span id="unseal-count" class="mono"></span></div>
+      <div id="unseal-bar" class="segbar"></div>
+    </div>
+    <form id="unseal-form" class="inline-form">
+      <input id="unseal-key" type="password" placeholder="Paste an unseal share" autocomplete="off" spellcheck="false" aria-label="Unseal share">
+      <button class="primary" type="submit">Submit share</button>
+    </form>
+    <button id="unseal-reset" class="link">Start over (clear submitted shares)</button>
+  </section>
+
+  <!-- Login -->
+  <section id="v-login" class="page" hidden>
+    <header class="page-head">
+      <div class="kicker">Step 3 of 3 · Unsealed</div>
+      <h1>Sign in</h1>
+      <p class="lead">Use a token, or an AppRole for machines. Your token stays in this browser tab only and is forgotten when you close it.</p>
+    </header>
+    <div class="seg" role="tablist">
+      <button data-login="token" class="on" role="tab">Token</button>
+      <button data-login="approle" role="tab">AppRole</button>
+    </div>
+    <form id="login-token" class="stack-form">
+      <label class="field"><span class="label">Token</span>
+        <input id="login-token-in" type="password" placeholder="ovs.…" autocomplete="off" spellcheck="false"></label>
+      <button class="primary" type="submit">Sign in →</button>
+    </form>
+    <form id="login-approle" class="stack-form" hidden>
+      <label class="field"><span class="label">Role ID</span><input id="login-role" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span class="label">Secret ID</span><input id="login-secret" type="password" autocomplete="off" spellcheck="false"></label>
+      <button class="primary" type="submit">Sign in →</button>
+    </form>
+  </section>
+
+  <!-- Secrets -->
+  <section id="v-kv" class="page" hidden>
+    <header class="page-head row-head">
+      <div>
+        <div class="kicker"><span class="num">01</span> Key / value</div>
+        <h1>Secrets</h1>
+      </div>
+      <button id="kv-new" class="primary">+ New secret</button>
+    </header>
+    <div class="cols">
+      <div class="col-list">
+        <div id="kv-crumbs" class="crumbs"></div>
+        <input id="kv-filter" class="filter" placeholder="Filter   ( / )" aria-label="Filter secrets">
+        <ul id="kv-items" class="list"></ul>
+      </div>
+      <div class="col-detail">
+        <div id="kv-empty" class="empty">
+          <div class="empty-num">—</div>
+          <p>Select a secret on the left, or create a new one.</p>
+        </div>
+        <div id="kv-editor" hidden>
+          <label class="field"><span class="label">Path</span>
+            <input id="kv-path" class="path-input" placeholder="myapp/production/database" spellcheck="false"></label>
+          <div class="meta-row">
+            <label class="inline"><span class="label">Version</span> <select id="kv-version"></select></label>
+            <span id="kv-meta" class="muted small"></span>
+            <div class="seg small-seg"><button id="kv-mode-table" class="on">Fields</button><button id="kv-mode-json">JSON</button></div>
+          </div>
+          <div id="kv-deleted" class="notice warn" hidden>This version is deleted. <button id="kv-undelete" class="link">Restore it</button></div>
+          <table id="kv-table" class="kv-table">
+            <thead><tr><th>Key</th><th>Value</th><th></th></tr></thead>
+            <tbody id="kv-rows"></tbody>
+          </table>
+          <button id="kv-add" class="link">+ Add field</button>
+          <textarea id="kv-json" rows="12" spellcheck="false" hidden></textarea>
+          <div class="actions">
+            <button id="kv-save" class="primary">Save new version</button>
+            <button id="kv-copy-env" class="ghost">Copy as .env</button>
+            <span class="spacer"></span>
+            <button id="kv-delete" class="danger">Delete version</button>
+          </div>
+          <details class="howto">
+            <summary>Use this secret from code</summary>
+            <pre id="kv-howto"></pre>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Encryption (transit) -->
+  <section id="v-transit" class="page" hidden>
+    <header class="page-head row-head">
+      <div>
+        <div class="kicker"><span class="num">02</span> Encryption as a service</div>
+        <h1>Encryption</h1>
+      </div>
+    </header>
+    <div class="cols">
+      <div class="col-list">
+        <form id="tr-create-form" class="create-key">
+          <input id="tr-new" placeholder="New key name" spellcheck="false" aria-label="New key name">
+          <select id="tr-type" aria-label="Key type">
+            <option value="aes256-gcm">AES-256-GCM · encrypt</option>
+            <option value="ed25519">Ed25519 · sign</option>
+            <option value="ecdsa-p256">ECDSA P-256 · sign</option>
+            <option value="ml-dsa-65">ML-DSA-65 · sign (post-quantum)</option>
+            <option value="hybrid-ed25519-ml-dsa-65">Hybrid Ed25519 + ML-DSA · sign</option>
+          </select>
+          <button class="primary" type="submit">Create key</button>
+        </form>
+        <ul id="tr-keys" class="list"></ul>
+      </div>
+      <div class="col-detail">
+        <div id="tr-empty" class="empty">
+          <div class="empty-num">—</div>
+          <p>Pick a key. Keys never leave the server: apps send data here to be encrypted, decrypted or signed.</p>
+        </div>
+        <div id="tr-panel" hidden>
+          <div class="key-head">
+            <h2 id="tr-name" class="mono"></h2>
+            <dl id="tr-facts" class="facts"></dl>
+          </div>
+          <div id="tr-ops" class="seg"></div>
+          <label class="field"><span id="tr-in-label" class="label">Input</span>
+            <textarea id="tr-in" rows="5" spellcheck="false"></textarea></label>
+          <label id="tr-sig-wrap" class="field" hidden><span class="label">Signature</span>
+            <input id="tr-sig" spellcheck="false" placeholder="ov:v1:…"></label>
+          <label id="tr-ctx-wrap" class="field" hidden><span class="label">Context (optional)</span>
+            <input id="tr-ctx" spellcheck="false" placeholder="e.g. order-42: binds the ciphertext to this value">
+            <span class="hint">The same context is required to decrypt. Stops ciphertext being reused for another record.</span></label>
+          <div class="actions"><button id="tr-run" class="primary">Run</button></div>
+          <div class="out-wrap" id="tr-out-wrap" hidden>
+            <div class="label">Result <button id="tr-copy" class="link">Copy</button></div>
+            <pre id="tr-out"></pre>
+          </div>
+          <div class="actions bottom">
+            <button id="tr-rotate" class="ghost">Rotate key</button>
+            <span class="hint">Rotation adds a new version. Old ciphertext still decrypts.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Policies -->
+  <section id="v-policies" class="page" hidden>
+    <header class="page-head row-head">
+      <div>
+        <div class="kicker"><span class="num">03</span> Access control</div>
+        <h1>Policies</h1>
+      </div>
+      <button id="pol-new" class="primary">+ New policy</button>
+    </header>
+    <div class="cols">
+      <div class="col-list"><ul id="pol-list" class="list"></ul></div>
+      <div class="col-detail">
+        <label class="field"><span class="label">Name</span><input id="pol-name" spellcheck="false" placeholder="app-read"></label>
+        <label class="field"><span class="label">Rules (JSON)</span>
+          <textarea id="pol-body" rows="12" spellcheck="false"></textarea></label>
+        <div id="pol-check" class="small"></div>
+        <table class="rules"><thead><tr><th>Path</th><th>Capabilities</th></tr></thead><tbody id="pol-preview"></tbody></table>
+        <div class="actions">
+          <button id="pol-save" class="primary">Save policy</button>
+          <span class="spacer"></span>
+          <button id="pol-del" class="danger">Delete</button>
+        </div>
+        <details class="howto">
+          <summary>How paths and capabilities work</summary>
+          <p class="small">Capabilities: <code>read</code> <code>create</code> <code>update</code> <code>delete</code> <code>list</code> <code>sudo</code> <code>deny</code>.
+          A trailing <code>*</code> matches a prefix (<code>kv/data/myapp/*</code>), <code>+</code> matches one segment (<code>kv/data/+/config</code>).
+          Anything not granted is denied, and <code>deny</code> always wins.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Access -->
+  <section id="v-access" class="page" hidden>
+    <header class="page-head">
+      <div class="kicker"><span class="num">04</span> Tokens</div>
+      <h1>Access</h1>
+    </header>
+    <div class="grid-2">
+      <div>
+        <h3 class="rule-h">Your token</h3>
+        <dl id="tok-facts" class="facts wide"></dl>
+        <div class="actions"><button id="tok-renew" class="ghost">Renew</button></div>
+      </div>
+      <div>
+        <h3 class="rule-h">Create a token</h3>
+        <form id="tok-create" class="stack-form">
+          <label class="field"><span class="label">Policies (comma-separated)</span><input id="tc-policies" placeholder="app-read" spellcheck="false"></label>
+          <div class="grid-2 tight">
+            <label class="field"><span class="label">TTL</span><input id="tc-ttl" value="1h" spellcheck="false"></label>
+            <label class="field"><span class="label">Max uses (0 = unlimited)</span><input id="tc-uses" type="number" value="0" min="0"></label>
+          </div>
+          <label class="field"><span class="label">Name</span><input id="tc-name" placeholder="ci-deploy" spellcheck="false"></label>
+          <button class="primary" type="submit">Create token</button>
+        </form>
+        <div id="tc-out" class="out-wrap" hidden>
+          <div class="notice">Copy this token now. It is not shown again.</div>
+          <pre id="tc-token"></pre>
+          <button id="tc-copy" class="link">Copy token</button>
+        </div>
+      </div>
+    </div>
+    <div class="danger-zone">
+      <h3 class="rule-h">Emergency</h3>
+      <p class="small">Sealing drops every key from memory at once. All clients lose access until key holders unseal again.</p>
+      <button id="seal-now" class="danger">Seal vault now</button>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

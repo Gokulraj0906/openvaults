@@ -1,0 +1,61 @@
+# Install:
+#   sudo useradd --system --home /var/lib/openvault --shell /usr/sbin/nologin openvault
+#   sudo install -m 0755 openvault /usr/local/bin/
+#   sudo install -d -o openvault -g openvault -m 0700 /var/lib/openvault /var/log/openvault /etc/openvault/tls
+#   sudo install -m 0640 -g openvault deploy/openvault.json /etc/openvault/openvault.json
+#   sudo -u openvault openvault tls generate -dir /etc/openvault/tls -hosts "$(hostname -f),127.0.0.1"
+#   sudo systemctl daemon-reload && sudo systemctl enable --now openvault
+# The vault starts SEALED after every restart: unseal with 'openvault operator unseal'.
+[Unit]
+Description=OpenVault secrets and key management
+Documentation=https://github.com/gokulraj0906/openvaults
+After=network-online.target
+Wants=network-online.target
+ConditionFileNotEmpty=/etc/openvault/openvault.json
+
+[Service]
+Type=simple
+User=openvault
+Group=openvault
+ExecStart=/usr/local/bin/openvault server -config /etc/openvault/openvault.json
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+LimitCORE=0
+
+# Allow mlock, nothing else.
+AmbientCapabilities=CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_IPC_LOCK
+NoNewPrivileges=yes
+
+# Sandboxing
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @memlock
+SystemCallFilter=~@privileged @resources
+UMask=0077
+ReadWritePaths=/var/lib/openvault /var/log/openvault
+ReadOnlyPaths=/etc/openvault
+
+[Install]
+WantedBy=multi-user.target

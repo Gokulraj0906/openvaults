@@ -1,0 +1,9 @@
+bin/
+dist/
+data/
+tls/
+*.db
+*.log
+.git/
+sdk/node/node_modules/
+**/__pycache__/

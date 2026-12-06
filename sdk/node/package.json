@@ -1,0 +1,10 @@
+{
+  "name": "openvault",
+  "version": "0.1.0",
+  "description": "Node.js SDK for OpenVault, a self-hosted secrets and key management service",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "README.md"],
+  "engines": { "node": ">=18" },
+  "keywords": ["secrets", "vault", "kms", "encryption", "openvault"]
+}
